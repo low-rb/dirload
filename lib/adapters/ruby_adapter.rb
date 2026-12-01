@@ -17,7 +17,7 @@ module Dirload
     end
 
     def evaluate(file_path:)
-      load(file_path)
+      require(file_path)
     end
   end
 end
