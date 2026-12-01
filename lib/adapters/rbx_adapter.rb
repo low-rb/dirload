@@ -22,13 +22,14 @@ module Dirload
 
     def evaluate(file_path:)
       # 1. "File Load" phase.
-      # Load fresh because wrapping render methods mutates the file proxy, which would break re-evaluating a cached one.
-      file_proxy = Lowkey.load(file_path)
-      templates = wrap_render_methods(file_proxy:)
+      # Wraps a copy of the file's lines so the file proxy mapload cached stays as the file is.
+      file_proxy = Lowkey[file_path] || Lowkey.load(file_path)
+      lines = file_proxy.lines.dup
+      templates = wrap_render_methods(file_proxy:, lines:)
 
       # 2. "Class Load" phase.
       # Not a security risk because "eval" is equivalent to "load" or "require_relative" in this context.
-      eval(file_proxy.export, top_level_binding, file_proxy.file_path, 0) # rubocop:disable Security/Eval
+      eval(lines.join, top_level_binding, file_proxy.file_path, 0) # rubocop:disable Security/Eval
 
       # 3. "Runtime" phase (before low nodes are rendered).
       # Templates only exist when there's a template engine and the template contains template syntax.
@@ -50,7 +51,7 @@ module Dirload
       klass.respond_to?(:render) && klass.respond_to?(:template) && klass.respond_to?(:build_template)
     end
 
-    def wrap_render_methods(file_proxy:)
+    def wrap_render_methods(file_proxy:, lines:)
       # GOAL: Templates could be organised by method and template rendering engine.
       templates = {}
 
@@ -66,10 +67,15 @@ module Dirload
         end
 
         # Intended to target HTML or Antlers tags. Use HEREDOC "<<~" in a plain Ruby (".rb") file, not RBX.
-        render_method.body.wrap(prefix: '%q{', suffix: '}') if render_method_body.strip.start_with?('<')
+        wrap_lines(lines:, body: render_method.body) if render_method_body.strip.start_with?('<')
       end
 
       templates
+    end
+
+    def wrap_lines(lines:, body:)
+      lines[body.start_index] = lines[body.start_index].sub(/\A(\s*)/, '\\1%q{')
+      lines[body.end_index] += '}'
     end
   end
 end
