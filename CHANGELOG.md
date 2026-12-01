@@ -5,6 +5,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Minor features that don't break backwards compatibility are released as patches.
 
+## 0.7.4
+
+### Added
+
+- `Dirload.unload(path)` removes the constants a directory's files defined and lets its Ruby files be required again, so it can be loaded again. Constants that were defined before it loaded stay, like a gem's class the directory reopens
+
+### Changed
+
+- Autoload the constants a file uses, like `Tag.new`, from the files that define them, looked up as Ruby looks them up. A module only defined as a module is made early so its constants can autoload. Requires Lowkey 0.7.7
+
 ## 0.7.3
 
 ### Changed
