@@ -1,45 +1,60 @@
 # frozen_string_literal: true
 
 module Dirload
+  # Autoloads the constants a file uses from the files that define them, so a file can use a class or a constant like
+  # "Tag = Data.define" from another file whichever loads first.
   class Loader
-    class MissingDependencyError < StandardError; end
-
     class << self
       def add_autoloads(file_proxy:)
-        autoloads = []
+        file_proxy.dependencies.filter_map do |dependency|
+          name, dependency_proxy = definition(dependency:)
+          # Ruby autoloads with require, which only loads Ruby files, so an RBX file's classes load in their turn.
+          next unless dependency_proxy&.file_path&.end_with?('.rb') && !dependency_proxy.equal?(file_proxy)
 
-        file_proxy.dependencies.each do |namespace_with_dependency|
-          *namespace, dependency = namespace_with_dependency.split('::')
+          parent_name, _, constant = name.rpartition('::')
+          parent = namespace_module(parent_name)
+          # A constant that's defined or already autoloads, like a gem's class, is left as it is.
+          next if parent.nil? || parent.const_defined?(constant, false)
 
-          dependency_proxies = find_dependency_proxies(namespace:, dependency:)
-
-          current_namespace = Object
-          namespace.each do |module_name|
-            current_namespace.const_set(module_name, Module.new) unless current_namespace.const_defined?(module_name)
-            current_namespace = current_namespace.const_get(module_name)
-          end
-
-          dependency_proxies.each do |dependency_proxy|
-            autoloads << { origin: file_proxy.file_path, current_namespace:, dependency:, file_path: dependency_proxy.file_path }
-            current_namespace.autoload(dependency.to_sym, dependency_proxy.file_path)
-          end
+          parent.autoload(constant.to_sym, dependency_proxy.file_path)
+          { origin: file_proxy.file_path, name:, file_path: dependency_proxy.file_path }
         end
-
-        autoloads
       end
 
-      def find_dependency_proxies(namespace:, dependency:)
-        return Lowkey[dependency] || raise(MissingDependencyError) if namespace.empty?
+      private
 
-        namespace_with_dependency = [namespace, dependency].join('::')
-        return Lowkey[namespace_with_dependency] if Lowkey[namespace_with_dependency]
+      # Where a constant used in a namespace is defined, as Ruby looks it up. "Shelf::Tag" is Shelf::Tag if a file
+      # defines it and otherwise Tag. A constant no file defines comes from a gem or Ruby itself.
+      def definition(dependency:)
+        *namespace, constant = dependency.split('::')
 
-        namespace.pop
-        find_dependency_proxies(namespace:, dependency:)
-      # A dependency that isn't mapped could come from a gem or from another constant already loaded.
-      # TODO: Map more dependencies and try to remove this workaround.
-      rescue MissingDependencyError
-        []
+        loop do
+          name = [*namespace, constant].join('::')
+          proxies = Lowkey[name]
+          return [name, proxies.first] if proxies.is_a?(Array) && proxies.any?
+          return if namespace.empty?
+
+          namespace.pop
+        end
+      end
+
+      # The module a constant is in, without loading anything to find it. A module the files only define as a module,
+      # like "module Shelves", is made now so its constants can autoload, as "module Shelves" reopens it. A class can't
+      # be made early, so a constant in a class that isn't loaded yet is left to load in its turn.
+      def namespace_module(name)
+        path = []
+        name.split('::').reduce(Object) do |namespace, constant|
+          path << constant
+          next namespace.const_get(constant, false) if namespace.const_defined?(constant, false) && !namespace.autoload?(constant)
+          return nil unless only_module?(path.join('::')) && !namespace.const_defined?(constant, false)
+
+          namespace.const_set(constant, Module.new)
+        end
+      end
+
+      def only_module?(name)
+        definitions = Array(Lowkey[name]).map { |file_proxy| file_proxy.definitions[name] }
+        definitions.any? && definitions.none? { |definition| definition.nil? || definition.is_a?(Lowkey::ClassProxy) }
       end
     end
   end
