@@ -5,6 +5,7 @@ require_relative 'adapters/rbx_adapter'
 require_relative 'adapters/ruby_adapter'
 require_relative 'loader'
 require_relative 'metadata'
+require_relative 'unloader'
 
 module Dirload
   module_function
@@ -51,11 +52,17 @@ module Dirload
       end
 
       Dirload.step(:mapload, loaded_paths:)
+      Unloader.track(path: absolute_path, loaded_paths:)
       Dirload.step(:preload, loaded_paths:)
       Dirload.step(:evaluate, loaded_paths:)
 
       Metadata.new(loaded_paths:, missed_paths:, file_types:)
     end
+  end
+
+  # Removes the constants a directory defined and lets its Ruby files be required again, so it can be loaded again.
+  def unload(path, pwd = Dir.pwd)
+    Unloader.unload(path: File.expand_path(path, pwd))
   end
 
   def file_paths(absolute_path:)
