@@ -8,7 +8,7 @@ module Dirload
       def add_autoloads(file_proxy:)
         file_proxy.dependencies.filter_map do |dependency|
           name, dependency_proxy = definition(dependency:)
-          # Ruby autoloads with require, which only loads Ruby files, so an RBX file's classes load in their turn.
+          # Ruby autoloads with require which only loads Ruby files so RBX files are evaluated first instead.
           next unless dependency_proxy&.file_path&.end_with?('.rb') && !dependency_proxy.equal?(file_proxy)
 
           parent_name, _, constant = name.rpartition('::')
@@ -19,6 +19,19 @@ module Dirload
           parent.autoload(constant.to_sym, dependency_proxy.file_path)
           { origin: file_proxy.file_path, name:, file_path: dependency_proxy.file_path }
         end
+      end
+
+      # The RBX files a file uses directly or through the Ruby files it uses. Autoload can't load them so they're evaluated first.
+      def rbx_paths(file_proxy:, seen: Set.new)
+        return [] unless file_proxy && seen.add?(file_proxy)
+
+        file_proxy.dependencies.flat_map do |dependency|
+          _, dependency_proxy = definition(dependency:)
+          next [] if dependency_proxy.nil? || dependency_proxy.equal?(file_proxy)
+          next [dependency_proxy.file_path] if dependency_proxy.file_path.end_with?('.rbx')
+
+          rbx_paths(file_proxy: dependency_proxy, seen:)
+        end.uniq
       end
 
       private

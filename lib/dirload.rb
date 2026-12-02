@@ -54,7 +54,7 @@ module Dirload
       Dirload.step(:mapload, loaded_paths:)
       Unloader.track(path: absolute_path, loaded_paths:)
       Dirload.step(:preload, loaded_paths:)
-      Dirload.step(:evaluate, loaded_paths:)
+      Dirload.evaluate(loaded_paths:)
 
       Metadata.new(loaded_paths:, missed_paths:, file_types:)
     end
@@ -75,6 +75,21 @@ module Dirload
     raise(UnsupportedFileType, "Could not load #{file_path}") if adapter.nil?
 
     adapter.evaluate(file_path:)
+  end
+
+  # Evaluates each file after the RBX files it uses, as autoload only loads Ruby files.
+  def evaluate(loaded_paths:)
+    evaluated = Set.new
+    loaded_paths.each_key { |file_path| evaluate_once(file_path:, loaded_paths:, evaluated:) }
+  end
+
+  def evaluate_once(file_path:, loaded_paths:, evaluated:)
+    return unless evaluated.add?(file_path)
+
+    Loader.rbx_paths(file_proxy: Lowkey[file_path]).each do |rbx_path|
+      evaluate_once(file_path: rbx_path, loaded_paths:, evaluated:) if loaded_paths.key?(rbx_path)
+    end
+    loaded_paths[file_path].evaluate(file_path:)
   end
 
   def step(step, loaded_paths:)
