@@ -5,6 +5,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Minor features that don't break backwards compatibility are released as patches.
 
+## 0.7.5
+
+### Fixed
+
+- Evaluate the RBX files a file uses before it, directly or through the Ruby files it uses. A Ruby class whose superclass is in an RBX file that comes after it now loads. Ruby's autoload only loads Ruby files
+
 ## 0.7.4
 
 ### Added
